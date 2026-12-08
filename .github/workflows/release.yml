@@ -17,7 +17,7 @@ permissions:
 jobs:
   release:
     # The CLI family intentionally follows the centrally maintained rolling v1.
-    uses: open-cli-collective/.github/.github/workflows/release.yml@e5d7a9a80785fc39544c3221a2c6654d35b37fcf
+    uses: open-cli-collective/.github/.github/workflows/release.yml@84addf021fd562bc94733aa852551ffe45b77627
     with:
       dry-run: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry-run == true || inputs.dry-run == 'true') }}
     secrets:

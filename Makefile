@@ -12,11 +12,13 @@ LDFLAGS := -ldflags "-s -w \
 
 .PHONY: build test test-cover test-no1password test-static-smoke test-live-smoke live-smoke lint fmt tidy deps check install snapshot package-render-check release clean
 
-# sign-local(path,binary): sign a local macOS build with the developer's Apple
-# Development certificate, under the release identifier, so Keychain grants
-# survive rebuilds. Skipped in CI, off macOS, with LOCAL_CODESIGN=0, or without
-# a certificate; a codesign failure warns and keeps the build. A missing binary
-# fails. See cli-common docs/distribution.md.
+# sign-local(path,binary): on macOS outside CI, sign a local build with the
+# developer's Apple Development certificate under the release identifier, so
+# Keychain access by the binary itself keeps its grant across rebuilds.
+# Skipped silently in CI, off macOS, or with LOCAL_CODESIGN=0; warns and keeps
+# the build with no certificate or when codesign fails; fails on a missing
+# binary. LOCAL_CODESIGN_IDENTITY picks a certificate by name or SHA-1.
+# See cli-common docs/distribution.md.
 define sign-local
 @[ -f "$(1)" ] || { echo "error: $(1) not found; fix the path passed to sign-local" >&2; exit 1; }; \
 if [ "$$(uname -s)" = Darwin ] && [ -z "$${CI:-}" ] && [ "$${LOCAL_CODESIGN:-1}" != 0 ]; then \
@@ -68,7 +70,7 @@ check: tidy fmt lint test test-no1password test-static-smoke test-live-smoke bui
 
 install:
 	go install ./cmd/sptfy
-	$(call sign-local,$$(d=$$(go env GOBIN); echo $${d:-$$(go env GOPATH)/bin})/sptfy,sptfy)
+	$(call sign-local,$$(go list -f '{{.Target}}' ./cmd/sptfy),sptfy)
 
 snapshot:
 	goreleaser release --snapshot --clean --skip=publish

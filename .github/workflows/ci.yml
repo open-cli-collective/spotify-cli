@@ -25,8 +25,6 @@ jobs:
         include:
           - os: ubuntu-latest
             cgo: "0"
-          - os: macos-latest
-            cgo: "1"
           - os: windows-latest
             cgo: "0"
     runs-on: ${{ matrix.os }}
@@ -38,8 +36,13 @@ jobs:
         with:
           go-version-file: go.mod
 
+  build-platform-macos:
+    uses: open-cli-collective/mac-relay/.github/workflows/build.yml@a7b2aa268a019092782bf5559c5aa0e85e011e23
+    with:
+      task: build-platform
+
   build:
-    needs: [build-platform]
+    needs: [build-platform, build-platform-macos]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:

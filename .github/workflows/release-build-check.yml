@@ -3,6 +3,7 @@ name: Release build check
 on:
   pull_request:
     paths:
+      - ".github/actions/mac-relay/**"
       - "**.go"
       - "go.mod"
       - "go.sum"
@@ -22,20 +23,7 @@ jobs:
   # Keep this distinct from ci.yml's required build context. This workflow is
   # path-filtered, so it intentionally remains an additional release gate.
   release-build-check:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Install GoReleaser
-        uses: goreleaser/goreleaser-action@v6
-        with:
-          version: v2.19.0
-          install-only: true
-      - name: GoReleaser check
-        run: goreleaser check
-      - name: Build and verify release snapshot
-        run: make snapshot
+    uses: open-cli-collective/mac-relay/.github/workflows/build.yml@a7b2aa268a019092782bf5559c5aa0e85e011e23
+    with:
+      task: release-build-check
+      hosted: macos-15

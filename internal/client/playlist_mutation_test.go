@@ -106,7 +106,11 @@ func TestPlaylistMutationHTTPStatusesAreTypedAndNeverRetried(t *testing.T) {
 				if test.uncertain {
 					assertMutationUncertain(t, err, method, ErrUpstream)
 				} else {
-					assertMutationRejected(t, err, method, test.status, ErrUpstream)
+					message := ErrUpstream.Error()
+					if test.status == http.StatusTooManyRequests {
+						message = "spotify rate limit reached; try again later"
+					}
+					assertMutationRejected(t, err, method, test.status, ErrUpstream, message)
 				}
 				if calls != 1 {
 					t.Fatalf("calls=%d error=%v", calls, err)
@@ -308,7 +312,7 @@ func TestPlaylistMutationsRejectInvalidInputsAndMarkMissingSnapshotsUncertain(t 
 		}
 	}
 	_, err := (Client{BaseURL: "://"}).AddPlaylistItems(context.Background(), mutationPlaylistID, []string{validURI}, nil)
-	assertMutationRejected(t, err, http.MethodPost, 0, ErrUpstream)
+	assertMutationRejected(t, err, http.MethodPost, 0, ErrUpstream, ErrUpstream.Error())
 	_, err = spotify.AddPlaylistItems(context.Background(), mutationPlaylistID, []string{validURI}, nil)
 	assertMutationUncertain(t, err, http.MethodPost, ErrInvalidResponse)
 	if calls != 1 {
@@ -331,13 +335,13 @@ func assertMutationUncertain(t *testing.T, err error, method string, cause error
 	}
 }
 
-func assertMutationRejected(t *testing.T, err error, method string, statusCode int, cause error) {
+func assertMutationRejected(t *testing.T, err error, method string, statusCode int, cause error, message string) {
 	t.Helper()
 	var rejected *MutationRejectedError
 	var uncertain *MutationOutcomeUncertainError
 	if !errors.As(err, &rejected) || errors.As(err, &uncertain) || rejected.Method != method ||
 		rejected.Path != "/playlists/"+mutationPlaylistID+"/items" || rejected.StatusCode != statusCode ||
-		!errors.Is(err, cause) || err.Error() != cause.Error() {
+		!errors.Is(err, cause) || err.Error() != message {
 		t.Fatalf("rejected=%+v error=%v", rejected, err)
 	}
 }

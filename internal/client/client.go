@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -33,6 +34,23 @@ var (
 	// ErrInvalidResponse reports a malformed Spotify response.
 	ErrInvalidResponse = errors.New("spotify returned an invalid response")
 )
+
+// RateLimitedError reports a request Spotify refused with 429 Too Many Requests.
+// It matches ErrUpstream.
+type RateLimitedError struct {
+	// RetryAfter is the wait Spotify requested, or zero when it gave no usable value.
+	RetryAfter time.Duration
+}
+
+func (err *RateLimitedError) Error() string {
+	if err.RetryAfter <= 0 {
+		return "spotify rate limit reached; try again later"
+	}
+	return "spotify rate limit reached; retry in " + err.RetryAfter.String()
+}
+
+// Is reports a rate limit as an upstream failure.
+func (err *RateLimitedError) Is(target error) bool { return target == ErrUpstream }
 
 // Client calls the Spotify Web API with an already-authenticated HTTP client.
 type Client struct {
@@ -805,6 +823,8 @@ func (client Client) doJSON(ctx context.Context, method, path string, body []byt
 				cause = ErrUnauthorized
 			case http.StatusForbidden:
 				cause = ErrForbidden
+			case http.StatusTooManyRequests:
+				cause = rateLimited(response)
 			}
 			if response.StatusCode >= http.StatusBadRequest && response.StatusCode < http.StatusInternalServerError {
 				return mutationRejected(method, path, response.StatusCode, cause)
@@ -815,6 +835,9 @@ func (client Client) doJSON(ctx context.Context, method, path string, body []byt
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseBytes))
 			_ = response.Body.Close()
 			if !valid || attempt == attempts-1 {
+				if response.StatusCode == http.StatusTooManyRequests {
+					return rateLimited(response)
+				}
 				return ErrUpstream
 			}
 			if err := client.wait(ctx, delay); err != nil {
@@ -861,14 +884,28 @@ func (client Client) doJSON(ctx context.Context, method, path string, body []byt
 	return ErrUpstream
 }
 
+func rateLimited(response *http.Response) error {
+	delay, _ := retryAfter(response)
+	return &RateLimitedError{RetryAfter: delay}
+}
+
+// retryAfter parses a Retry-After value in seconds, rejecting any that would overflow a Duration.
+func retryAfter(response *http.Response) (time.Duration, bool) {
+	seconds, err := strconv.ParseInt(strings.TrimSpace(response.Header.Get("Retry-After")), 10, 64)
+	if err != nil || seconds < 0 || seconds > int64(math.MaxInt64/time.Second) {
+		return 0, false
+	}
+	return time.Duration(seconds) * time.Second, true
+}
+
 func retryDelay(response *http.Response, attempt int) (time.Duration, bool, bool) {
 	switch response.StatusCode {
 	case http.StatusTooManyRequests:
-		seconds, err := strconv.ParseInt(strings.TrimSpace(response.Header.Get("Retry-After")), 10, 64)
-		if err != nil || seconds < 0 || seconds > int64(maxRetryDelay/time.Second) {
+		delay, ok := retryAfter(response)
+		if !ok || delay > maxRetryDelay {
 			return 0, true, false
 		}
-		return time.Duration(seconds) * time.Second, true, true
+		return delay, true, true
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return time.Duration(1<<attempt) * 250 * time.Millisecond, true, true
 	default:

@@ -368,7 +368,7 @@ func TestPlaylistItemsUpdateFailureSemantics(t *testing.T) {
 			}
 			switch test.wantType {
 			case "upstream":
-				if stderr != client.ErrUpstream.Error()+"\n" {
+				if stderr != "spotify rate limit reached; try again later\n" {
 					t.Fatalf("stderr=%q", stderr)
 				}
 			case "partial":

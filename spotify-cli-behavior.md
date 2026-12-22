@@ -463,6 +463,9 @@ requests are never automatically replayed after ambiguous provider failures.
   persisted back to the same allowed key.
 - Read-only `429` responses honor `Retry-After`; retryable `502`, `503`, and
   `504` read responses use conservative retries bounded to three total attempts.
+- A `429` that ends the command names the rate limit and Spotify's requested
+  wait, or says to try again later when `Retry-After` is missing or unusable.
+  It exits `5`, like other upstream failures.
 - Mutation `4xx` responses, including `429`, are definite provider rejections;
   mutation `5xx` responses are outcome-uncertain and are never replayed.
 - Retries stop on context cancellation and never apply to unrelated client

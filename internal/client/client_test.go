@@ -426,6 +426,46 @@ func TestSearchTracksRejectsInvalidRetryAfterWithoutRetry(t *testing.T) {
 	}
 }
 
+func TestRateLimitErrorsReportRetryAfter(t *testing.T) {
+	const noTime = "spotify rate limit reached; try again later"
+	for _, test := range []struct {
+		name, method, retryAfter, want string
+		wantCalls                      int
+	}{
+		{"over cap", http.MethodGet, "32255", "spotify rate limit reached; retry in 8h57m35s", 1},
+		{"retries exhausted", http.MethodGet, "2", "spotify rate limit reached; retry in 2s", 3},
+		{"missing", http.MethodGet, "", noTime, 1},
+		{"malformed", http.MethodGet, "header-canary", noTime, 1},
+		{"duration overflow", http.MethodGet, "9223372036854775807", noTime, 1},
+		{"mutation", http.MethodPut, "32255", "spotify rate limit reached; retry in 8h57m35s", 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			calls := 0
+			httpClient := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				calls++
+				result := response(http.StatusTooManyRequests, "response-body-canary")
+				result.Header.Set("Retry-After", test.retryAfter)
+				return result, nil
+			})}
+			client := Client{HTTPClient: httpClient, Wait: func(context.Context, time.Duration) error { return nil }}
+			var err error
+			if test.method == http.MethodGet {
+				err = client.getJSON(context.Background(), "/me", nil)
+			} else {
+				err = client.mutateRequest(context.Background(), test.method, "/me/tracks")
+				var rejected *MutationRejectedError
+				if !errors.As(err, &rejected) || rejected.StatusCode != http.StatusTooManyRequests {
+					t.Fatalf("error=%#v, want a 429 mutation rejection", err)
+				}
+			}
+			var limited *RateLimitedError
+			if !errors.As(err, &limited) || !errors.Is(err, ErrUpstream) || err.Error() != test.want || calls != test.wantCalls {
+				t.Fatalf("error=%v calls=%d, want %q after %d calls", err, calls, test.want, test.wantCalls)
+			}
+		})
+	}
+}
+
 func TestSearchTracksCancelsRetryWait(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	calls := 0
